@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Walkie-Talkie Z₇</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0a0a0f;
+    color: #e0e0e0;
+    font-family: 'Courier New', monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    user-select: none;
+  }
+  h1 {
+    font-size: 1.1rem;
+    color: #7a9fff;
+    letter-spacing: 0.3em;
+    margin-bottom: 0.3rem;
+  }
+  .subtitle {
+    font-size: 0.65rem;
+    color: #444;
+    letter-spacing: 0.2em;
+    margin-bottom: 2rem;
+  }
+  #status {
+    font-size: 0.75rem;
+    color: #555;
+    margin-bottom: 1.5rem;
+    min-height: 1.2em;
+    transition: color 0.3s;
+  }
+  #status.ok { color: #4caf50; }
+  #status.err { color: #f44336; }
+  #status.tx { color: #ff9800; }
+  #status.rx { color: #7a9fff; }
+
+  .ptt-wrap {
+    position: relative;
+    width: 200px;
+    height: 200px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 2rem;
+  }
+  .ring {
+    position: absolute;
+    border-radius: 50%;
+    border: 2px solid #7a9fff22;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  .ring:nth-child(1) { width: 200px; height: 200px; animation-delay: 0s; }
+  .ring:nth-child(2) { width: 165px; height: 165px; animation-delay: 0.3s; }
+  .ring:nth-child(3) { width: 130px; height: 130px; animation-delay: 0.6s; }
+  @keyframes pulse {
+    0%, 100% { opacity: 0.3; transform: scale(1); }
+    50% { opacity: 0.7; transform: scale(1.03); }
+  }
+  #ptt {
+    position: relative;
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #2a3a6a, #0d1530);
+    border: 3px solid #7a9fff44;
+    box-shadow: 0 0 30px #7a9fff22, inset 0 0 20px #00000088;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 6px;
+    transition: all 0.1s;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+  }
+  #ptt:active, #ptt.active {
+    background: radial-gradient(circle at 35% 35%, #ff6a00, #8a2000);
+    border-color: #ff6a00aa;
+    box-shadow: 0 0 40px #ff6a0066, inset 0 0 20px #00000088;
+    transform: scale(0.96);
+  }
+  #ptt-icon { font-size: 2rem; }
+  #ptt-label { font-size: 0.6rem; letter-spacing: 0.15em; color: #aaa; }
+  #ptt.active #ptt-label { color: #ffcc88; }
+
+  .config {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    width: 280px;
+  }
+  .config label {
+    font-size: 0.65rem;
+    color: #555;
+    letter-spacing: 0.1em;
+  }
+  .config input {
+    background: #111;
+    border: 1px solid #333;
+    color: #aaa;
+    padding: 0.4rem 0.6rem;
+    font-family: 'Courier New', monospace;
+    font-size: 0.8rem;
+    border-radius: 4px;
+    width: 100%;
+  }
+  #connect-btn {
+    margin-top: 0.5rem;
+    padding: 0.6rem;
+    background: #1a2a4a;
+    border: 1px solid #7a9fff44;
+    color: #7a9fff;
+    font-family: 'Courier New', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.15em;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  #connect-btn:hover { background: #1e3060; }
+
+  .log {
+    margin-top: 1.5rem;
+    width: 280px;
+    height: 80px;
+    overflow-y: auto;
+    font-size: 0.6rem;
+    color: #333;
+    border-top: 1px solid #1a1a2a;
+    padding-top: 0.5rem;
+  }
+  .log div { line-height: 1.6; }
+  .log .info { color: #7a9fff66; }
+  .log .tx { color: #ff9800aa; }
+  .log .rx { color: #4caf5088; }
+</style>
+</head>
+<body>
+
+<h1>WALKIE-TALKIE</h1>
+<div class="subtitle">Z₇ · JAHBALON RESEARCH</div>
+
+<div id="status">deconectat</div>
+
+<div class="ptt-wrap">
+  <div class="ring"></div>
+  <div class="ring"></div>
+  <div class="ring"></div>
+  <button id="ptt" disabled>
+    <span id="ptt-icon">🎙️</span>
+    <span id="ptt-label">APASĂ</span>
+  </button>
+</div>
+
+<div class="config">
+  <label>SERVER IP (IP-ul telefonului cu hotspot)</label>
+  <input id="ip" type="text" placeholder="192.168.x.x" value="">
+  <label>PORT</label>
+  <input id="port" type="text" value="8765">
+  <button id="connect-btn">CONECTARE</button>
+</div>
+
+<div class="log" id="log"></div>
+
+<script>
+let ws = null;
+let mediaRecorder = null;
+let audioCtx = null;
+let isTransmitting = false;
+
+const statusEl = document.getElementById('status');
+const pttBtn = document.getElementById('ptt');
+const logEl = document.getElementById('log');
+
+function log(msg, cls='info') {
+  const d = document.createElement('div');
+  d.className = cls;
+  d.textContent = `${new Date().toLocaleTimeString()} ${msg}`;
+  logEl.prepend(d);
+  while (logEl.children.length > 20) logEl.removeChild(logEl.lastChild);
+}
+
+function setStatus(msg, cls='') {
+  statusEl.textContent = msg;
+  statusEl.className = cls;
+}
+
+document.getElementById('connect-btn').onclick = () => {
+  const ip = document.getElementById('ip').value.trim();
+  const port = document.getElementById('port').value.trim();
+  if (!ip) { setStatus('introdu IP-ul serverului', 'err'); return; }
+  if (ws) { ws.close(); }
+  setStatus('conectare...', '');
+  ws = new WebSocket(`ws://${ip}:${port}`);
+  ws.binaryType = 'arraybuffer';
+
+  ws.onopen = () => {
+    setStatus('conectat ✓', 'ok');
+    pttBtn.disabled = false;
+    log('conectat la ' + ip);
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  };
+  ws.onclose = () => {
+    setStatus('deconectat', 'err');
+    pttBtn.disabled = true;
+    log('deconectat');
+  };
+  ws.onerror = () => {
+    setStatus('eroare conexiune', 'err');
+    log('eroare WS');
+  };
+  ws.onmessage = async (e) => {
+    if (!audioCtx) return;
+    setStatus('recepție ▼', 'rx');
+    log('RX audio', 'rx');
+    try {
+      const buf = await audioCtx.decodeAudioData(e.data.slice(0));
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(audioCtx.destination);
+      src.start();
+      src.onended = () => setStatus('conectat ✓', 'ok');
+    } catch(err) { /* chunk incomplet, ignorat */ }
+  };
+};
+
+// PTT — mouse + touch
+async function startTX() {
+  if (isTransmitting || !ws || ws.readyState !== 1) return;
+  isTransmitting = true;
+  pttBtn.classList.add('active');
+  setStatus('transmisie ▲', 'tx');
+  log('TX start', 'tx');
+
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
+    mediaRecorder.ondataavailable = (e) => {
+      if (e.data.size > 0 && ws && ws.readyState === 1) {
+        e.data.arrayBuffer().then(buf => ws.send(buf));
+      }
+    };
+    mediaRecorder.start(200); // chunk la 200ms
+  } catch(err) {
+    setStatus('microfon indisponibil', 'err');
+    log('eroare micro: ' + err.message);
+    stopTX();
+  }
+}
+
+function stopTX() {
+  if (!isTransmitting) return;
+  isTransmitting = false;
+  pttBtn.classList.remove('active');
+  setStatus('conectat ✓', 'ok');
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    mediaRecorder.stop();
+    mediaRecorder.stream.getTracks().forEach(t => t.stop());
+    mediaRecorder = null;
+  }
+  log('TX stop', 'tx');
+}
+
+pttBtn.addEventListener('mousedown', startTX);
+pttBtn.addEventListener('mouseup', stopTX);
+pttBtn.addEventListener('mouseleave', stopTX);
+pttBtn.addEventListener('touchstart', (e) => { e.preventDefault(); startTX(); }, { passive: false });
+pttBtn.addEventListener('touchend', (e) => { e.preventDefault(); stopTX(); }, { passive: false });
+</script>
+</body>
+</html>
